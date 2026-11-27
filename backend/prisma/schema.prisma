@@ -1,0 +1,615 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  PARENT
+  TUTOR
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+model User {
+  id              String        @id @default(uuid())
+  name            String
+  email           String        @unique
+  emailVerifiedAt DateTime?
+  mobile          String        @unique
+  passwordHash    String
+  role            UserRole
+  status          AccountStatus @default(ACTIVE)
+
+  parentProfile ParentProfile?
+  tutorProfile  TutorProfile?
+  registrations Registration[]
+
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  sessions          UserSession[]
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  uploadedMaterials StudyMaterial[]
+  materialAccess    MaterialAccess[]
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model ParentProfile {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  students        Student[]
+  tuitionRequests TuitionRequest[]
+
+  @@map("parent_profiles")
+}
+
+model TutorProfile {
+  id              String             @id @default(uuid())
+  userId          String             @unique
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  qualification   String?
+  experienceYears Int                @default(0)
+  bio             String?
+  documents       TutorDocument[]
+  verification    TutorVerification?
+  subjects        TutorSubject[]
+  serviceAreas    TutorServiceArea[]
+  matches         Match[]
+
+  @@map("tutor_profiles")
+}
+
+model Student {
+  id              String           @id @default(uuid())
+  parentProfileId String
+  parentProfile   ParentProfile    @relation(fields: [parentProfileId], references: [id], onDelete: Cascade)
+  name            String
+  className       String
+  tuitionRequests TuitionRequest[]
+
+  @@index([parentProfileId])
+  @@map("students")
+}
+
+model Country {
+  id     String  @id @default(uuid())
+  name   String  @unique
+  code   String  @unique
+  states State[]
+
+  @@map("countries")
+}
+
+model State {
+  id        String  @id @default(uuid())
+  name      String
+  countryId String
+  country   Country @relation(fields: [countryId], references: [id])
+  cities    City[]
+
+  @@unique([countryId, name])
+  @@map("states")
+}
+
+model City {
+  id         String     @id @default(uuid())
+  name       String
+  stateId    String
+  state      State      @relation(fields: [stateId], references: [id])
+  localities Locality[]
+
+  @@unique([stateId, name])
+  @@map("cities")
+}
+
+model Locality {
+  id                String             @id @default(uuid())
+  name              String
+  cityId            String
+  city              City               @relation(fields: [cityId], references: [id])
+  pincodes          Pincode[]
+  tutorServiceAreas TutorServiceArea[]
+  tuitionRequests   TuitionRequest[]
+
+  @@unique([cityId, name])
+  @@map("localities")
+}
+
+model Pincode {
+  id         String     @id @default(uuid())
+  code       String     @unique
+  localities Locality[]
+
+  @@map("pincodes")
+}
+
+enum RegistrationStatus {
+  PENDING
+  PAYMENT_PENDING
+  PAID
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum PaymentMethod {
+  RAZORPAY
+  UPI_MANUAL
+}
+
+model Registration {
+  id       String             @id @default(uuid())
+  userId   String             @unique
+  user     User               @relation(fields: [userId], references: [id])
+  status   RegistrationStatus @default(PENDING)
+  feePaise Int
+  payments Payment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@map("registrations")
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  registrationId String
+  registration   Registration  @relation(fields: [registrationId], references: [id])
+  amountPaise    Int
+  currency       String        @default("INR")
+  method         PaymentMethod
+  status         PaymentStatus @default(CREATED)
+
+  razorpayOrderId   String? @unique
+  razorpayPaymentId String? @unique
+  razorpaySignature String?
+
+  utrNumber     String?               @unique
+  adminNote     String?
+  verifiedAt    DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  webhookEvents PaymentWebhookEvent[]
+  refunds       Refund[]
+
+  @@index([registrationId, status])
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+enum VerificationStatus {
+  NOT_SUBMITTED
+  PENDING
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum DocumentType {
+  IDENTITY_PROOF
+  ADDRESS_PROOF
+  EDUCATION_CERTIFICATE
+  EXPERIENCE_CERTIFICATE
+  OTHER
+}
+
+model TutorDocument {
+  id             String             @id @default(uuid())
+  tutorProfileId String
+  tutorProfile   TutorProfile       @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  documentType   DocumentType
+  storageKey     String
+  status         VerificationStatus @default(PENDING)
+  adminNote      String?
+  reviewedAt     DateTime?
+  createdAt      DateTime           @default(now())
+
+  @@index([tutorProfileId, status])
+  @@map("tutor_documents")
+}
+
+model TutorVerification {
+  id             String             @id @default(uuid())
+  tutorProfileId String             @unique
+  tutorProfile   TutorProfile       @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  status         VerificationStatus @default(NOT_SUBMITTED)
+  adminNote      String?
+  reviewedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([status, createdAt])
+  @@map("tutor_verifications")
+}
+
+enum TuitionRequestStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  MATCHING
+  MATCHED
+  CLOSED
+  CANCELLED
+}
+
+enum StudyMode {
+  HOME_TUITION
+  PUBLIC_LOCATION
+}
+
+model TuitionRequest {
+  id              String        @id @default(uuid())
+  parentProfileId String
+  parentProfile   ParentProfile @relation(fields: [parentProfileId], references: [id])
+  studentId       String
+  student         Student       @relation(fields: [studentId], references: [id])
+  localityId      String
+  locality        Locality      @relation(fields: [localityId], references: [id])
+
+  status               TuitionRequestStatus @default(DRAFT)
+  studyMode            StudyMode            @default(PUBLIC_LOCATION)
+  preferredBudgetPaise Int?
+  additionalNotes      String?
+
+  subjects  TuitionRequestSubject[]
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+  matches   Match[]
+  schedules TuitionSchedule[]
+
+  @@index([parentProfileId, status])
+  @@index([localityId, status])
+  @@map("tuition_requests")
+}
+
+model TuitionRequestSubject {
+  id               String         @id @default(uuid())
+  tuitionRequestId String
+  tuitionRequest   TuitionRequest @relation(fields: [tuitionRequestId], references: [id], onDelete: Cascade)
+  subjectName      String
+  className        String
+  board            String?
+
+  @@unique([tuitionRequestId, subjectName, className])
+  @@map("tuition_request_subjects")
+}
+
+model TutorSubject {
+  id             String       @id @default(uuid())
+  tutorProfileId String
+  tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  subjectName    String
+  className      String
+  board          String?
+
+  @@unique([tutorProfileId, subjectName, className])
+  @@index([subjectName, className])
+  @@map("tutor_subjects")
+}
+
+model TutorServiceArea {
+  id             String       @id @default(uuid())
+  tutorProfileId String
+  tutorProfile   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  localityId     String
+  locality       Locality     @relation(fields: [localityId], references: [id])
+
+  @@unique([tutorProfileId, localityId])
+  @@index([localityId])
+  @@map("tutor_service_areas")
+}
+
+enum MatchStatus {
+  PROPOSED
+  APPROVED_BY_ADMIN
+  CONFIRMED
+  REJECTED
+  WITHDRAWN
+  COMPLETED
+}
+
+enum MeetingStatus {
+  PROPOSED
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+model Match {
+  id               String         @id @default(uuid())
+  tuitionRequestId String
+  tuitionRequest   TuitionRequest @relation(fields: [tuitionRequestId], references: [id])
+  tutorProfileId   String
+  tutorProfile     TutorProfile   @relation(fields: [tutorProfileId], references: [id])
+
+  status           MatchStatus @default(PROPOSED)
+  adminApprovedAt  DateTime?
+  parentAcceptedAt DateTime?
+  tutorAcceptedAt  DateTime?
+
+  meetings  Meeting[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  decisions MatchDecision[]
+
+  @@unique([tuitionRequestId, tutorProfileId])
+  @@index([status, createdAt])
+  @@index([tutorProfileId, status])
+  @@map("matches")
+}
+
+model Meeting {
+  id      String @id @default(uuid())
+  matchId String
+  match   Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  locationName   String
+  address        String
+  scheduledAt    DateTime
+  status         MeetingStatus @default(PROPOSED)
+  notes          String?
+  proposedByRole UserRole
+
+  decisions MeetingDecision[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([matchId, status])
+  @@index([scheduledAt])
+  @@map("meetings")
+}
+
+model UserSession {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+model AuditLog {
+  id          String  @id @default(uuid())
+  actorUserId String?
+  actorUser   User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  action     String
+  entityType String
+  entityId   String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+model Notification {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title     String
+  message   String
+  channel   NotificationChannel
+  status    NotificationStatus  @default(QUEUED)
+  readAt    DateTime?
+  sentAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  @@index([userId, status, createdAt])
+  @@map("notifications")
+}
+
+model StudyMaterial {
+  id            String  @id @default(uuid())
+  title         String
+  description   String?
+  subject       String
+  className     String
+  board         String?
+  category      String
+  storageKey    String
+  mimeType      String
+  fileSizeBytes Int
+
+  uploadedById String
+  uploadedBy   User   @relation(fields: [uploadedById], references: [id])
+
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  accessRecords MaterialAccess[]
+
+  @@index([className, subject, isPublished])
+  @@index([isPublished, createdAt])
+  @@map("study_materials")
+}
+
+model MaterialAccess {
+  id         String        @id @default(uuid())
+  materialId String
+  material   StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  accessedAt DateTime @default(now())
+
+  @@unique([materialId, userId])
+  @@index([userId, accessedAt])
+  @@map("material_access")
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+model PaymentWebhookEvent {
+  id        String  @id @default(uuid())
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id])
+
+  providerEventId String    @unique
+  eventType       String
+  processedAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([paymentId, createdAt])
+  @@map("payment_webhook_events")
+}
+
+model Refund {
+  id        String  @id @default(uuid())
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id])
+
+  amountPaise      Int
+  status           RefundStatus @default(PENDING)
+  providerRefundId String?      @unique
+  reason           String?
+  processedAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([paymentId, status])
+  @@map("refunds")
+}
+
+enum WeekDay {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+model TuitionSchedule {
+  id               String         @id @default(uuid())
+  tuitionRequestId String
+  tuitionRequest   TuitionRequest @relation(fields: [tuitionRequestId], references: [id], onDelete: Cascade)
+
+  day       WeekDay
+  startTime String
+  endTime   String
+
+  createdAt DateTime @default(now())
+
+  @@unique([tuitionRequestId, day, startTime])
+  @@index([day])
+  @@map("tuition_schedules")
+}
+
+enum MatchDecisionType {
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum MeetingDecisionType {
+  ACCEPTED
+  REJECTED
+}
+
+model MatchDecision {
+  id      String @id @default(uuid())
+  matchId String
+  match   Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  decidedBy UserRole
+  decision  MatchDecisionType
+  note      String?
+
+  createdAt DateTime @default(now())
+
+  @@index([matchId, createdAt])
+  @@map("match_decisions")
+}
+
+model MeetingDecision {
+  id        String  @id @default(uuid())
+  meetingId String
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  decidedBy UserRole
+  decision  MeetingDecisionType
+  note      String?
+
+  createdAt DateTime @default(now())
+
+  @@index([meetingId, createdAt])
+  @@map("meeting_decisions")
+}
+enum OtpPurpose {
+  PARENT_REGISTRATION
+  TUTOR_REGISTRATION
+  LOGIN
+  PASSWORD_RESET
+}
+
+model EmailVerificationCode {
+  id          String     @id @default(uuid())
+  email       String
+  codeHash    String
+  purpose     OtpPurpose
+  attempts    Int        @default(0)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([email, purpose, createdAt])
+  @@index([expiresAt])
+  @@map("email_verification_codes")
+}

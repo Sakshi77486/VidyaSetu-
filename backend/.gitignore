@@ -1,0 +1,26 @@
+cat >> .gitignore <<'EOF'
+
+# Environment files and secrets
+command.env
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+coverage/
+
+# Logs
+*.log
+EOF
+
+# Generated Prisma Client
+src/generated/prisma/
+
+# Local test scripts
+src/test-db.ts
+src/test-password.ts
+src/reset-test-password.ts
